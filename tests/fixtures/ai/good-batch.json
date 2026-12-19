@@ -1,0 +1,53 @@
+{
+  "entries": [
+    {
+      "input_index": 0,
+      "word": "bank",
+      "language": "en",
+      "status": "ok",
+      "suggested_spelling": null,
+      "ipa": "/bæŋk/",
+      "difficulty": "easy",
+      "cefr": "A2",
+      "context_sense_id": "s2",
+      "senses": [
+        {
+          "sense_id": "s1",
+          "part_of_speech": "noun",
+          "definition": "An organisation that keeps and lends money.",
+          "register": "neutral",
+          "usage_note": null,
+          "confidence": 0.97,
+          "synonyms": ["financial institution", "bank"],
+          "antonyms": [],
+          "antonym_note": "No direct antonym.",
+          "collocations": ["bank account", "bank loan"],
+          "examples": [
+            { "text": "She opened an account at the bank.", "target_form": "bank" },
+            { "text": "The bank approved the loan.", "target_form": "bank" }
+          ]
+        },
+        {
+          "sense_id": "s2",
+          "part_of_speech": "noun",
+          "definition": "The land along the side of a river.",
+          "register": "neutral",
+          "usage_note": null,
+          "confidence": 0.95,
+          "synonyms": ["shore", "riverside"],
+          "antonyms": [],
+          "antonym_note": "No direct antonym.",
+          "collocations": ["river bank"],
+          "examples": [
+            { "text": "We sat on the bank of the river.", "target_form": "bank" },
+            { "text": "The boat drifted towards the muddy bank.", "target_form": "bank" }
+          ]
+        }
+      ],
+      "word_family": ["banker", "banking"],
+      "memory_tip": "A bank keeps money; a river bank keeps water in.",
+      "etymology": "From Italian 'banca', a bench.",
+      "translation": { "lang": "hi", "text": "बैंक" }
+    }
+  ]
+}
