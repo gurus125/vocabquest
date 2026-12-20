@@ -207,7 +207,7 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests and build, then
 
 - **Listen-and-spell** must speak the word, so the spoken text reaches the browser for that question type. It is the only type where this happens. It can be turned off with `features.listen_and_spell` in `scoring_config`.
 - **FSRS tuning** fits the four initial stabilities from first/second review pairs. It does not run the full gradient-descent optimiser.
-- **Live AI** has not been exercised in this environment because no API key was available, for either provider. Enrichment is covered by schema validation, the fixture-based mock provider, and tests that answer the Claude and OpenAI SDKs locally.
+- **Live AI:** the OpenAI provider (`gpt-6-luna`) has been confirmed working with a real key. The Claude provider has not yet been run against the live API. Both are also covered by schema validation, the fixture-based mock provider, and tests that answer the Claude and OpenAI SDKs locally.
 - **Push, email, Sentry and PostHog** are wired up but inactive until their keys are configured.
 - **Offline review** serves a fresh pack of up to 20 questions. Feedback arrives after syncing, because answer keys never leave the server.
 - **Deferred by the plan** (section 23): photo capture, "use it in a sentence", multiplayer, social features, subscriptions, native apps.
