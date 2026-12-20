@@ -8,6 +8,7 @@ import { mulberry32, hashString, randomSeed } from "@/lib/random";
 import { startOfLocalDay } from "@/lib/time/local-date";
 import { gradeAnswer } from "@/lib/practice/grader";
 import { generateSession, questionForWord, type GenerateOptions } from "@/lib/practice/generator";
+import { normalizeTtsLanguages } from "@/lib/practice/tts-languages";
 import {
   PHASE2_TYPES,
   PHASE5_TYPES,
@@ -259,7 +260,7 @@ export async function createSession(profile: Profile, input: CreateSessionInput)
   const opts: GenerateOptions = {
     difficulty,
     allowedTypes: availableTypes(cfg, mode, input.types),
-    ttsLanguages: (input.ttsLanguages ?? []).slice(0, 20),
+    ttsLanguages: normalizeTtsLanguages(input.ttsLanguages),
     rng: mulberry32(seed),
   };
   // A single word (word detail "Practise") gets a few different question types.

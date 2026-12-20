@@ -6,6 +6,7 @@ import { requireProfile } from "@/lib/auth";
 import { runAction, type ActionResult } from "@/lib/errors";
 import { rateLimit } from "@/lib/rate-limit";
 import { PHASE2_TYPES, PHASE5_TYPES } from "@/lib/practice/types";
+import { TtsLanguagesInput } from "@/lib/practice/tts-languages";
 import {
   abandonSession,
   completeSession,
@@ -29,7 +30,7 @@ const StartInput = z.object({
   secondsPerQuestion: z.number().int().min(5).max(120).optional(),
   feedbackMode: z.enum(["immediate", "end"]).optional(),
   types: z.array(z.enum(ALL_TYPES)).max(10).optional(),
-  ttsLanguages: z.array(z.string().max(12)).max(20).optional(),
+  ttsLanguages: TtsLanguagesInput,
   parentSessionId: z.uuid().optional(),
 });
 
@@ -99,7 +100,7 @@ export async function abandonSessionAction(input: { sessionId: string }): Promis
 const BattleInput = z.object({
   level: z.enum(["beginner", "intermediate", "expert", "rival"]),
   listIds: z.array(z.uuid()).max(50).optional(),
-  ttsLanguages: z.array(z.string().max(12)).max(20).optional(),
+  ttsLanguages: TtsLanguagesInput,
 });
 
 export async function startBattleAction(input: z.input<typeof BattleInput>): Promise<ActionResult<{ battleId: string }>> {
