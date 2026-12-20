@@ -28,10 +28,12 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  // getUser() revalidates the token with Supabase Auth and refreshes cookies.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims() verifies the session's signature locally (the project signs
+  // with an asymmetric key, so no Auth request per page) and refreshes the
+  // session cookies when the access token is about to expire. Server code
+  // still checks the user with Supabase Auth before touching data.
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims?.sub ? data.claims : null;
 
   const path = request.nextUrl.pathname;
   if (!user && APP_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))) {

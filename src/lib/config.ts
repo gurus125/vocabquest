@@ -62,8 +62,22 @@ export const DEFAULT_CONFIG: AppConfig = {
   games: DEFAULT_GAMES,
 };
 
-/** Tunable values from scoring_config, merged over safe defaults. */
+const CONFIG_TTL_MS = 60_000;
+let cached: { at: number; value: AppConfig } | null = null;
+
+/**
+ * Tunable values from scoring_config, merged over safe defaults. Kept in
+ * memory for a minute: they change rarely, and this saves a database round
+ * trip on every request. Changes in scoring_config apply within a minute.
+ */
 export const getConfig = cache(async (): Promise<AppConfig> => {
+  if (cached && Date.now() - cached.at < CONFIG_TTL_MS) return cached.value;
+  const value = await loadConfig();
+  cached = { at: Date.now(), value };
+  return value;
+});
+
+async function loadConfig(): Promise<AppConfig> {
   const { data } = await adminClient().from("scoring_config").select("key, value");
   const out = structuredClone(DEFAULT_CONFIG) as unknown as Record<string, Record<string, unknown>>;
   for (const row of data ?? []) {
@@ -72,4 +86,4 @@ export const getConfig = cache(async (): Promise<AppConfig> => {
     }
   }
   return out as unknown as AppConfig;
-});
+}
