@@ -270,8 +270,8 @@ type DropRow = { id: string; word_id: string | null; prompt: unknown; options: u
 
 async function loadRain(ownerId: string, sessionId: string) {
   const db = adminClient();
-  const session = await loadGameSession(ownerId, sessionId, "rain");
-  const [{ data: drops }, { data: answers }] = await Promise.all([
+  const [session, { data: drops }, { data: answers }] = await Promise.all([
+    loadGameSession(ownerId, sessionId, "rain"),
     db.from("quiz_questions").select("id, word_id, prompt, options, served_at").eq("session_id", sessionId).eq("owner_id", ownerId).order("position"),
     db.from("user_answers").select("question_id, is_correct, points").eq("session_id", sessionId).eq("owner_id", ownerId),
   ]);
@@ -327,11 +327,13 @@ async function settleMisses(profile: Profile, sessionId: string, drops: DropRow[
   return added;
 }
 
-/** Current state, after settling misses and (when a wave is finished) starting the next one. */
-export async function rainState(profile: Profile, sessionId: string): Promise<RainPublicState> {
-  const cfg = (await getConfig()).games.rain;
+type RainView = Awaited<ReturnType<typeof loadRain>> & { now: number };
+
+/** Load the game, settle landed drops as misses, and start the next wave when one is finished. */
+async function rainView(profile: Profile, sessionId: string, cfg: RainConfig): Promise<RainView> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { session, drops, answers } = await loadRain(profile.id, sessionId);
+    const view = await loadRain(profile.id, sessionId);
+    const { session, drops, answers } = view;
     const state = session.game_state as unknown as RainState;
     const now = Date.now();
     const answered = new Set(answers.map((a) => a.question_id));
@@ -350,10 +352,16 @@ export async function rainState(profile: Profile, sessionId: string): Promise<Ra
         continue;
       }
     }
-    return publicRainState(session, drops, answers, cfg, now);
+    return { ...view, now };
   }
-  const { session, drops, answers } = await loadRain(profile.id, sessionId);
-  return publicRainState(session, drops, answers, cfg, Date.now());
+  return { ...(await loadRain(profile.id, sessionId)), now: Date.now() };
+}
+
+/** Current state, after settling misses and (when a wave is finished) starting the next one. */
+export async function rainState(profile: Profile, sessionId: string): Promise<RainPublicState> {
+  const cfg = (await getConfig()).games.rain;
+  const v = await rainView(profile, sessionId, cfg);
+  return publicRainState(v.session, v.drops, v.answers, cfg, v.now);
 }
 
 function publicRainState(
@@ -404,6 +412,8 @@ function publicRainState(
  * A tap on a word button. The server finds the lowest drop still falling
  * (by its own clock) whose answer is that button. A wrong tap breaks the
  * combo and locks the buttons briefly, so tapping everything doesn't pay.
+ * Round trips: the game (with any retry of the same tap), the falling
+ * drops' answer keys, then the answer and the combo written together.
  */
 export async function rainTap(
   profile: Profile,
@@ -412,46 +422,49 @@ export async function rainTap(
   const db = adminClient();
   const cfg = (await getConfig()).games.rain;
 
-  const { data: prior } = await db.from("user_answers").select("question_id, owner_id, session_id, points").eq("idempotency_key", input.tapId).maybeSingle();
+  const [{ data: prior }, view] = await Promise.all([
+    db.from("user_answers").select("question_id, owner_id, session_id, points").eq("idempotency_key", input.tapId).maybeSingle(),
+    rainView(profile, input.sessionId, cfg),
+  ]);
+  const { session, drops, answers } = view;
+  const current = publicRainState(session, drops, answers, cfg, view.now);
   if (prior) {
     if (prior.owner_id !== profile.id || prior.session_id !== input.sessionId) throw new UserError("Invalid tap.");
-    return { outcome: "hit", dropId: prior.question_id, points: prior.points, state: await rainState(profile, input.sessionId) };
+    return { outcome: "hit", dropId: prior.question_id, points: prior.points, state: current };
   }
-
-  let current = await rainState(profile, input.sessionId);
   if (current.status !== "playing") return { outcome: "over", state: current };
+
   const now = Date.now();
-  const { session, drops } = await loadRain(profile.id, input.sessionId);
   const state = session.game_state as unknown as RainState;
   if (now < state.locked_until) return { outcome: "locked", state: current };
+  const withState = (next: RainState, extra: typeof answers = []) =>
+    publicRainState({ ...session, game_state: next }, drops, [...answers, ...extra], cfg, now);
 
   const pendingIds = new Set(current.drops.filter((d) => d.state === "pending").map((d) => d.id));
   const falling = drops
     .filter((d) => pendingIds.has(d.id) && d.served_at && dropPhase(now, Date.parse(d.served_at), promptOf(d).fallMs ?? cfg.first_fall_ms, cfg.grace_ms) === "falling")
     .sort((a, b) => Date.parse(a.served_at!) - Date.parse(b.served_at!));
   let match: DropRow | undefined;
+  let matchKey: { answer: AnswerKey; explanation: string } | undefined;
   if (falling.length) {
-    const { data: keys } = await db.from("quiz_answer_keys").select("question_id, answer").in("question_id", falling.map((d) => d.id));
-    const keyById = new Map((keys ?? []).map((k) => [k.question_id, k.answer as AnswerKey]));
+    const { data: keys } = await db.from("quiz_answer_keys").select("question_id, answer, explanation").in("question_id", falling.map((d) => d.id));
+    const keyById = new Map((keys ?? []).map((k) => [k.question_id, { answer: k.answer as AnswerKey, explanation: k.explanation }]));
     match = falling.find((d) => {
-      const k = keyById.get(d.id);
+      const k = keyById.get(d.id)?.answer;
       return k?.kind === "option" && k.optionId === input.buttonId;
     });
+    if (match) matchKey = keyById.get(match.id);
   }
 
   if (!match) {
-    await db
-      .from("quiz_sessions")
-      .update({ game_state: { ...state, combo: 0, wrong_taps: state.wrong_taps + 1, locked_until: now + cfg.wrong_tap_lockout_ms } as never })
-      .eq("id", session.id);
-    current = await rainState(profile, input.sessionId);
-    return { outcome: "wrong", state: current };
+    const next = { ...state, combo: 0, wrong_taps: state.wrong_taps + 1, locked_until: now + cfg.wrong_tap_lockout_ms };
+    await db.from("quiz_sessions").update({ game_state: next as never }).eq("id", session.id);
+    return { outcome: "wrong", state: withState(next) };
   }
 
   const combo = state.combo + 1;
   const points = cfg.hit_points * comboMultiplier(combo, cfg);
   const clock = await userClock(profile);
-  const { data: keyRow } = await db.from("quiz_answer_keys").select("answer, explanation").eq("question_id", match.id).single();
   const result: AnswerResult = {
     questionId: match.id,
     recorded: true,
@@ -459,35 +472,39 @@ export async function rainTap(
     grade: "correct",
     isCorrect: true,
     note: null,
-    correctAnswer: (keyRow?.answer as AnswerKey | undefined)?.display,
-    explanation: keyRow?.explanation,
+    correctAnswer: matchKey?.answer.display,
+    explanation: matchKey?.explanation,
     xp: 0,
     points,
   };
-  const { error } = await db.from("user_answers").insert({
-    question_id: match.id,
-    session_id: session.id,
-    owner_id: profile.id,
-    word_id: match.word_id,
-    submitted: { kind: "option", optionId: input.buttonId } as never,
-    is_correct: true,
-    grade: "correct",
-    response_ms: Math.max(0, now - Date.parse(match.served_at!)),
-    points,
-    idempotency_key: input.tapId,
-    local_date: clock.today,
-    result: result as never,
-  });
+  const next = { ...state, combo, max_combo: Math.max(state.max_combo, combo) };
+  const [{ error }] = await Promise.all([
+    db.from("user_answers").insert({
+      question_id: match.id,
+      session_id: session.id,
+      owner_id: profile.id,
+      word_id: match.word_id,
+      submitted: { kind: "option", optionId: input.buttonId } as never,
+      is_correct: true,
+      grade: "correct",
+      response_ms: Math.max(0, now - Date.parse(match.served_at!)),
+      points,
+      idempotency_key: input.tapId,
+      local_date: clock.today,
+      result: result as never,
+    }),
+    db.from("quiz_sessions").update({ game_state: next as never }).eq("id", session.id),
+  ]);
   if (error) {
-    // Another tap claimed this drop a moment earlier: no penalty, no points.
-    if (error.code === "23505") return { outcome: "locked", state: await rainState(profile, input.sessionId) };
-    throw error;
+    if (error.code !== "23505") throw error;
+    // Another tap claimed this drop a moment earlier: no points, and the combo stays as it was.
+    await db.from("quiz_sessions").update({ game_state: state as never }).eq("id", session.id);
+    return { outcome: "locked", state: await rainState(profile, input.sessionId) };
   }
-  await db
-    .from("quiz_sessions")
-    .update({ game_state: { ...state, combo, max_combo: Math.max(state.max_combo, combo) } as never })
-    .eq("id", session.id);
-  return { outcome: "hit", dropId: match.id, points, state: await rainState(profile, input.sessionId) };
+  const after = withState(next, [{ question_id: match.id, is_correct: true, points }]);
+  // The wave's last drop: load again so the next wave starts right away.
+  if (after.drops.every((d) => d.state !== "pending")) return { outcome: "hit", dropId: match.id, points, state: await rainState(profile, input.sessionId) };
+  return { outcome: "hit", dropId: match.id, points, state: after };
 }
 
 export async function finishRain(profile: Profile, sessionId: string): Promise<SessionOutcome> {

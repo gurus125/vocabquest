@@ -529,27 +529,34 @@ export async function submitAnswer(profile: Profile, input: SubmitInput): Promis
   const db = adminClient();
   const cfg = await getConfig();
 
-  const { data: prior } = await db.from("user_answers").select("owner_id, result, session_id").eq("idempotency_key", input.idempotencyKey).maybeSingle();
+  // Response time is measured from when the request arrived.
+  const now = new Date();
+
+  // Everything the checks below need, fetched in one round trip.
+  const [priorRes, sessionRes, questionRes, existingRes, keyRes] = await Promise.all([
+    db.from("user_answers").select("owner_id, result, session_id").eq("idempotency_key", input.idempotencyKey).maybeSingle(),
+    db.from("quiz_sessions").select("*").eq("id", input.sessionId).eq("owner_id", ownerId).maybeSingle(),
+    db.from("quiz_questions").select("*").eq("id", input.questionId).eq("session_id", input.sessionId).eq("owner_id", ownerId).maybeSingle(),
+    db.from("user_answers").select("result").eq("question_id", input.questionId).maybeSingle(),
+    db.from("quiz_answer_keys").select("*").eq("question_id", input.questionId).eq("owner_id", ownerId).maybeSingle(),
+  ]);
+  const prior = priorRes.data;
   if (prior) {
     if (prior.owner_id !== ownerId || prior.session_id !== input.sessionId) throw new UserError("Invalid answer submission.");
-    const s = await loadSession(ownerId, input.sessionId);
+    const s = sessionRes.data;
+    if (!s) throw new UserError("That quiz was not found.", "not_found");
     return {
       result: publicResult(prior.result as unknown as AnswerResult, s.feedback_mode === "end" && s.status === "active"),
       progress: await sessionProgress(ownerId, input.sessionId, s.question_count),
     };
   }
 
-  const session = await loadSession(ownerId, input.sessionId);
-  const { data: question } = await db
-    .from("quiz_questions")
-    .select("*")
-    .eq("id", input.questionId)
-    .eq("session_id", session.id)
-    .eq("owner_id", ownerId)
-    .maybeSingle();
+  const session = sessionRes.data;
+  if (!session) throw new UserError("That quiz was not found.", "not_found");
+  const question = questionRes.data;
   if (!question) throw new UserError("That question was not found.", "not_found");
 
-  const { data: existing } = await db.from("user_answers").select("result").eq("question_id", question.id).maybeSingle();
+  const existing = existingRes.data;
   if (existing) {
     return {
       result: publicResult(existing.result as unknown as AnswerResult, session.feedback_mode === "end" && session.status === "active"),
@@ -557,7 +564,7 @@ export async function submitAnswer(profile: Profile, input: SubmitInput): Promis
     };
   }
   if (session.status !== "active") throw new UserError("This quiz has already finished.", "session_closed");
-  if (new Date(session.expires_at) < new Date() && !input.offline) {
+  if (new Date(session.expires_at) < now && !input.offline) {
     await db.from("quiz_sessions").update({ status: "abandoned" }).eq("id", session.id).eq("status", "active");
     throw new UserError("This quiz expired. Start a new one from Practice.", "session_expired");
   }
@@ -571,11 +578,10 @@ export async function submitAnswer(profile: Profile, input: SubmitInput): Promis
     }
   }
 
-  const { data: keyRow } = await db.from("quiz_answer_keys").select("*").eq("question_id", question.id).eq("owner_id", ownerId).single();
+  const keyRow = keyRes.data;
   if (!keyRow) throw new Error("Answer key missing for question " + question.id);
   const key = keyRow.answer as unknown as AnswerKey;
   const type = question.type as QuestionType;
-  const now = new Date();
   const clock = await userClock(profile, now);
 
   // Response time: server-measured from the serve time; offline uses the client's.
@@ -594,17 +600,22 @@ export async function submitAnswer(profile: Profile, input: SubmitInput): Promis
 
   // XP (section 8): per-word daily cap, speed bonus in timed sessions/battles.
   const remainingFraction = limitMs ? Math.max(0, 1 - responseMs / limitMs) : 0;
-  let fullRewardsToday = 0;
-  if (question.word_id) {
-    const { count } = await db
-      .from("xp_transactions")
-      .select("id", { count: "exact", head: true })
-      .eq("owner_id", ownerId)
-      .eq("word_id", question.word_id)
-      .eq("local_date", clock.today)
-      .eq("reason", "answer");
-    fullRewardsToday = count ?? 0;
-  }
+  // Today's full rewards for this word, and the scheduler's inputs, in one round trip.
+  const [rewardsToday, thresholds, params] = await Promise.all([
+    question.word_id
+      ? db
+          .from("xp_transactions")
+          .select("id", { count: "exact", head: true })
+          .eq("owner_id", ownerId)
+          .eq("word_id", question.word_id)
+          .eq("local_date", clock.today)
+          .eq("reason", "answer")
+          .then((r) => r.count ?? 0)
+      : Promise.resolve(0),
+    responseThresholds(ownerId),
+    schedulerParams(ownerId),
+  ]);
+  const fullRewardsToday = rewardsToday;
   const xp = answerXp(
     { grade: graded.grade, fullRewardsToday, timed: !!limitMs && !input.offline, remainingFraction },
     cfg.xp,
@@ -663,44 +674,49 @@ export async function submitAnswer(profile: Profile, input: SubmitInput): Promis
     throw insErr;
   }
 
-  // XP ledger (immutable, unique per question).
-  if (xp.total > 0) {
-    await db.from("xp_transactions").insert({
-      owner_id: ownerId,
-      amount: xp.total,
-      reason: xp.capped ? "answer_capped" : "answer",
-      reference_id: question.id,
-      word_id: question.word_id,
-      local_date: clock.today,
-    });
-  }
+  // XP ledger (immutable, unique per question) and scheduling are independent: run them together.
+  const ledger =
+    xp.total > 0
+      ? db.from("xp_transactions").insert({
+          owner_id: ownerId,
+          amount: xp.total,
+          reason: xp.capped ? "answer_capped" : "answer",
+          reference_id: question.id,
+          word_id: question.word_id,
+          local_date: clock.today,
+        })
+      : Promise.resolve(null);
 
   // Scheduling (section 10): only the first exposure in a session updates FSRS.
-  const thresholds = await responseThresholds(ownerId);
-  const params = await schedulerParams(ownerId);
   const typed = RECALL_TYPES.includes(type) || (question.prompt as { mode?: string })?.mode === "typed";
+  const scheduling: Promise<unknown>[] = [];
   if (type === "matching") {
     const ids = question.word_ids ?? [];
-    for (let i = 0; i < ids.length; i++) {
+    ids.forEach((wordId, i) => {
       const ok = graded.perItem?.[`l${i + 1}`] ?? false;
-      await updateWordProgress(
+      scheduling.push(
+        updateWordProgress(
+          ownerId,
+          wordId,
+          { grade: ok ? "correct" : "wrong", isCorrect: ok, type, responseMs: Math.round(responseMs / ids.length), typed: false, firstExposure: question.is_first_exposure, now },
+          thresholds,
+          params,
+          ok ? Rating.Good : Rating.Again,
+        ),
+      );
+    });
+  } else if (question.word_id) {
+    scheduling.push(
+      updateWordProgress(
         ownerId,
-        ids[i],
-        { grade: ok ? "correct" : "wrong", isCorrect: ok, type, responseMs: Math.round(responseMs / ids.length), typed: false, firstExposure: question.is_first_exposure, now },
+        question.word_id,
+        { grade: graded.grade, isCorrect: graded.isCorrect, type, responseMs, typed, firstExposure: question.is_first_exposure, now },
         thresholds,
         params,
-        ok ? Rating.Good : Rating.Again,
-      );
-    }
-  } else if (question.word_id) {
-    await updateWordProgress(
-      ownerId,
-      question.word_id,
-      { grade: graded.grade, isCorrect: graded.isCorrect, type, responseMs, typed, firstExposure: question.is_first_exposure, now },
-      thresholds,
-      params,
+      ),
     );
   }
+  await Promise.all([ledger, ...scheduling]);
 
   // Re-ask a missed word once, later in the session, with a different type.
   if (!graded.isCorrect && question.word_id && question.is_first_exposure && REASK_MODES.includes(session.mode as SessionMode) && !input.offline) {
