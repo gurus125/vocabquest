@@ -101,6 +101,8 @@ Set one key in `.env.local`, then restart the app:
 
 If both are set, Claude is used unless `AI_PROVIDER=openai`. The admin page shows which provider and model are active, and the privacy page names the company that receives words.
 
+If `/api/health` reports `"ai":false` after you add a key, run `npm run check:ai`. It reads the settings the way the app does and lists what to fix, without printing the key. Words saved while AI was off start automatically the next time you open the app with AI configured.
+
 ### Running without AI
 
 If no AI key is set, nothing pretends to be AI:
