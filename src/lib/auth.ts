@@ -3,6 +3,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { adminClient } from "@/lib/supabase/admin";
+import { setupError } from "@/lib/supabase/setup-error";
 import { serverEnv } from "@/lib/env";
 import { effectiveTimezone, localDate } from "@/lib/time/local-date";
 import type { Profile } from "@/lib/db-types";
@@ -21,7 +22,8 @@ export async function requireUser() {
 }
 
 export const getProfile = cache(async (userId: string): Promise<Profile | null> => {
-  const { data } = await adminClient().from("profiles").select("*").eq("id", userId).maybeSingle();
+  const { data, error } = await adminClient().from("profiles").select("*").eq("id", userId).maybeSingle();
+  if (error) throw setupError("read your profile", error);
   return data;
 });
 
@@ -31,9 +33,14 @@ export async function requireProfile(opts: { allowOnboarding?: boolean } = {}) {
   let profile = await getProfile(user.id);
   if (!profile) {
     // Profile trigger should have created it; recover defensively.
-    await adminClient().from("profiles").upsert({ id: user.id }, { onConflict: "id" });
-    await adminClient().from("streaks").upsert({ owner_id: user.id }, { onConflict: "owner_id" });
-    profile = (await adminClient().from("profiles").select("*").eq("id", user.id).single()).data!;
+    const db = adminClient();
+    const created = await db.from("profiles").upsert({ id: user.id }, { onConflict: "id" });
+    if (created.error) throw setupError("create your profile", created.error);
+    const streak = await db.from("streaks").upsert({ owner_id: user.id }, { onConflict: "owner_id" });
+    if (streak.error) throw setupError("create your streak", streak.error);
+    const loaded = await db.from("profiles").select("*").eq("id", user.id).single();
+    if (loaded.error || !loaded.data) throw setupError("load your profile", loaded.error);
+    profile = loaded.data;
   }
   if (!opts.allowOnboarding && !profile.onboarding_done) redirect("/onboarding");
   return { user, profile };
