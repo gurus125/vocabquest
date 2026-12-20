@@ -161,10 +161,12 @@ npm run db:types
 
 | Route | Schedule (`vercel.json`) | What it does |
 | --- | --- | --- |
-| `/api/cron/enrichment` | every 5 minutes | Works through the enrichment queue and retries words deferred for quota or missing AI |
-| `/api/cron/daily` | hourly | Sends reminders at each user's local reminder time (outside quiet hours, only if the goal isn't met). On each user's Monday it also builds weekly reports, tunes FSRS and sends optional email. Also expires stale sessions and cleans up |
+| `/api/cron/enrichment` | daily, 03:00–04:00 UTC | Safety net for the enrichment queue and words deferred for quota. Words are normally profiled right after they're added, and words saved while AI was off start the next time their owner opens the app |
+| `/api/cron/daily` | daily, 14:00–15:00 UTC | Sends reminders to users whose local reminder time has passed (outside quiet hours, only if the goal isn't met). On each user's Monday it also builds weekly reports, tunes FSRS and sends optional email. Also expires stale sessions and cleans up |
 
-Both require `Authorization: Bearer $CRON_SECRET` and record runs in `cron_runs`, which is visible on `/admin`. Sub-daily cron schedules need a paid Vercel plan. On other hosts, call the same URLs from any scheduler.
+Both require `Authorization: Bearer $CRON_SECRET`, which Vercel sends automatically, and record runs in `cron_runs`, visible on `/admin`.
+
+The schedules are daily because Vercel's Hobby plan allows cron jobs at most once a day and rejects deployments with more frequent schedules. With one daily run, reminders go out at about 14:00–15:00 UTC (7:30–8:30 pm in India), and only to users whose reminder time has passed by then. On a paid Vercel plan, set `/api/cron/daily` to hourly (`7 * * * *`) so reminders follow each user's own time, and `/api/cron/enrichment` to every 5 minutes. On other hosts, call the same URLs from any scheduler.
 
 ## Testing
 
@@ -200,7 +202,9 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests and build, then
    - Set the Site URL to your domain.
    - Add `https://<domain>/auth/callback` to the redirect URLs.
    - Configure SMTP for password-reset emails.
-3. Deploy to Vercel with the environment variables above. `vercel.json` registers the cron jobs.
+3. Deploy to Vercel with the environment variables above. `vercel.json` registers the cron jobs, which run daily so the Hobby plan accepts them (see "Scheduled jobs").
+   - Use Supabase's publishable key (`sb_publishable_…`) for `NEXT_PUBLIC_SUPABASE_ANON_KEY` and a secret key (`sb_secret_…`) for `SUPABASE_SERVICE_ROLE_KEY`. Supabase retires the legacy `anon` and `service_role` keys at the end of 2026. The full browser test suite passes with the new key types.
+   - Set `NEXT_PUBLIC_SITE_URL` to the deployed address and redeploy, since it is built into the browser code.
 4. Optional:
    - Add VAPID keys for push reminders.
    - Add a Resend key for weekly emails.
