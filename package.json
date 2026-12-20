@@ -14,6 +14,7 @@
     "test:e2e": "playwright test",
     "db:start": "supabase start -x realtime,storage-api,imgproxy,studio,edge-runtime,logflare,vector,supavisor,postgres-meta",
     "db:reset": "supabase db reset",
+    "env:local": "node scripts/write-local-env.mjs",
     "db:types": "supabase gen types typescript > src/lib/supabase/database.types.ts && prettier --write src/lib/supabase/database.types.ts"
   },
   "dependencies": {

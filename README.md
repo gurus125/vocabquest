@@ -70,17 +70,13 @@ Prerequisites: Node 22+, Docker (for the local Supabase stack).
    npm run db:start
    ```
 
-3. Create your local env file:
+3. Write the local database's address and keys into `.env.local`. The command creates the file from `.env.example` if it doesn't exist, and keeps any other settings already in it:
 
    ```bash
-   cp .env.example .env.local
+   npm run env:local
    ```
 
-   Fill in `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` from the output of:
-
-   ```bash
-   npx supabase status
-   ```
+   Run it again whenever the local database's keys change. Copying keys by hand is error-prone: a key missing even a few characters fails with "No suitable key or wrong key type".
 
 4. Apply the migrations and reference data:
 

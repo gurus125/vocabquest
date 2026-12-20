@@ -10,12 +10,13 @@ export function setupError(action: string, error: { message?: string; code?: str
 
 export function setupHint(error: { message?: string; code?: string } | null | undefined): string {
   const message = error?.message ?? "";
-  // A key from another project is either rejected outright (hosted) or
-  // treated as a public key, which row-level security then blocks (local).
-  if (/invalid api key|row-level security/i.test(message)) {
+  // A key from another project is rejected outright (hosted), fails JWT
+  // verification (PGRST301, also for a key cut short while copying), or is
+  // treated as a public key that row-level security then blocks.
+  if (/^PGRST30[0-3]$/.test(error?.code ?? "") || /invalid api key|row-level security|no suitable key|JWT/i.test(message)) {
     return (
       " SUPABASE_SERVICE_ROLE_KEY in .env.local is not the service-role (secret) key of the Supabase project at NEXT_PUBLIC_SUPABASE_URL." +
-      " For the local database, copy SERVICE_ROLE_KEY from `npx supabase status -o env`;" +
+      " For the local database, run `npm run env:local` to write the right keys;" +
       " for a hosted project, copy its secret key from Project Settings > API Keys. Then restart `npm run dev`."
     );
   }
