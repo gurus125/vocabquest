@@ -19,7 +19,7 @@ import {
   type AddWordsResult,
   type DuplicateInfo,
 } from "@/server/vocabulary";
-import { enrichWords, startEnrichment } from "@/server/enrichment";
+import { claimWordsDeferredForAi, enrichWords, NOTE_AI_NOT_CONFIGURED, startEnrichment } from "@/server/enrichment";
 import { reportError } from "@/lib/errors";
 import type { Update } from "@/lib/db-types";
 
@@ -151,7 +151,16 @@ export async function getWordStatuses(input: { ids: string[] }): Promise<ActionR
     const ids = z.array(z.uuid()).max(500).parse(input.ids);
     if (!ids.length) return [];
     const { data } = await adminClient().from("words").select("id, text, enrichment_status, enrichment_note").eq("owner_id", user.id).in("id", ids);
-    return (data ?? []).map((w) => ({ id: w.id, text: w.text, status: w.enrichment_status, note: w.enrichment_note }));
+    const rows = (data ?? []).map((w) => ({ id: w.id, text: w.text, status: w.enrichment_status, note: w.enrichment_note }));
+    // Words saved while AI was off start as soon as it's configured.
+    if (rows.some((w) => w.status === "queued" && w.note === NOTE_AI_NOT_CONFIGURED)) {
+      const claimed = new Set(await claimWordsDeferredForAi(user.id, ids));
+      if (claimed.size) {
+        kickEnrichment(user.id, [...claimed]);
+        for (const w of rows) if (claimed.has(w.id)) w.note = null;
+      }
+    }
+    return rows;
   });
 }
 

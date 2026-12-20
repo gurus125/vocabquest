@@ -1,6 +1,6 @@
 import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
-import { getAiProvider, AiError, type AiProvider, type AiUsage } from "@/lib/ai/provider";
+import { getAiProvider, aiStatus, AiError, type AiProvider, type AiUsage } from "@/lib/ai/provider";
 import { PROMPT_VERSION, type EnrichInputWord } from "@/lib/ai/prompts";
 import {
   BatchSchema,
@@ -550,6 +550,27 @@ export async function startEnrichment(ownerId: string, wordIds: string[]) {
       if (processed === 0) break;
     }
   }
+}
+
+/**
+ * Once AI is configured, claim this user's words that were deferred because
+ * it wasn't, so the caller can start their profiles. Without a scheduler
+ * (for example when the app runs on a laptop) nothing else would retry them.
+ * The conditional update makes each word claimable once, even when requests
+ * race.
+ */
+export async function claimWordsDeferredForAi(ownerId: string, wordIds?: string[]): Promise<string[]> {
+  if (!aiStatus().configured) return [];
+  let q = adminClient()
+    .from("words")
+    .update({ enrichment_note: null })
+    .eq("owner_id", ownerId)
+    .eq("enrichment_status", "queued")
+    .eq("enrichment_note", NOTE_AI_NOT_CONFIGURED);
+  if (wordIds?.length) q = q.in("id", wordIds);
+  const { data, error } = await q.select("id");
+  if (error) throw error;
+  return (data ?? []).map((w) => w.id);
 }
 
 /** Retry words that were deferred because AI was not configured or quota was hit. */

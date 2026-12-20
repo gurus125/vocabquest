@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { requireProfile, isAdminEmail, userClock } from "@/lib/auth";
 import { Sidebar, BottomNav } from "@/components/shell/nav";
 import { AvatarMenu } from "@/components/shell/avatar-menu";
@@ -9,9 +10,24 @@ import { Icon } from "@/components/ui/icons";
 import { getStreak } from "@/server/streaks";
 import { xpSummary } from "@/server/stats";
 import { displayStreak } from "@/lib/gamification/streaks";
+import { aiStatus } from "@/lib/ai/provider";
+import { claimWordsDeferredForAi, startEnrichment } from "@/server/enrichment";
+import { reportError } from "@/lib/errors";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, profile } = await requireProfile();
+  if (aiStatus().configured) {
+    // Resume words saved while AI was off; no scheduler does this locally.
+    const ownerId = user.id;
+    after(async () => {
+      try {
+        const ids = await claimWordsDeferredForAi(ownerId);
+        if (ids.length) await startEnrichment(ownerId, ids);
+      } catch (err) {
+        await reportError(err, { area: "resume_deferred" });
+      }
+    });
+  }
   const clock = await userClock(profile);
   const [streak, xp] = await Promise.all([getStreak(user.id), xpSummary(user.id, clock.today)]);
   const current = displayStreak(streak, clock.today);
