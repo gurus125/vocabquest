@@ -205,6 +205,7 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests and build, then
 3. Deploy to Vercel with the environment variables above. `vercel.json` registers the cron jobs, which run daily so the Hobby plan accepts them (see "Scheduled jobs").
    - Use Supabase's publishable key (`sb_publishable_…`) for `NEXT_PUBLIC_SUPABASE_ANON_KEY` and a secret key (`sb_secret_…`) for `SUPABASE_SERVICE_ROLE_KEY`. Supabase retires the legacy `anon` and `service_role` keys at the end of 2026. The full browser test suite passes with the new key types.
    - Set `NEXT_PUBLIC_SITE_URL` to the deployed address and redeploy, since it is built into the browser code.
+   - Open `/api/health`. It should show `"ok":true` and `"database":"ok"`. `"key_rejected"` means `SUPABASE_SERVICE_ROLE_KEY` isn't this project's secret key (a common slip is pasting the local database's demo key); `"key_missing"` means it isn't set. Change it in Vercel, then redeploy.
 4. Optional:
    - Add VAPID keys for push reminders.
    - Add a Resend key for weekly emails.
