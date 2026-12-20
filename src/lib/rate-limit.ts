@@ -11,6 +11,8 @@ export const LIMITS = {
   regenerate: { window: 3600, max: 30 },
   report: { window: 3600, max: 50 },
   battle: { window: 60, max: 10 },
+  game: { window: 60, max: 20 },
+  gameTap: { window: 60, max: 600 },
 } as const;
 
 export async function rateLimit(ownerId: string, bucket: keyof typeof LIMITS) {

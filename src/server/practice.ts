@@ -10,6 +10,7 @@ import { gradeAnswer } from "@/lib/practice/grader";
 import { generateSession, questionForWord, type GenerateOptions } from "@/lib/practice/generator";
 import { normalizeTtsLanguages } from "@/lib/practice/tts-languages";
 import {
+  BOMB_TYPES,
   PHASE2_TYPES,
   PHASE5_TYPES,
   RECALL_TYPES,
@@ -43,7 +44,7 @@ import type { AnswerResult, Award, PublicQuestion, SessionOutcome, SessionProgre
 
 export type { AnswerResult, Award, PublicQuestion, SessionOutcome, SessionProgress };
 
-export type SessionMode = "normal" | "review" | "challenge" | "battle" | "drill";
+export type SessionMode = "normal" | "review" | "challenge" | "battle" | "drill" | "game";
 
 export interface CreateSessionInput {
   mode: SessionMode;
@@ -60,6 +61,10 @@ export interface CreateSessionInput {
   /** Device voices available on the client, e.g. ["en", "fr"]. */
   ttsLanguages?: string[];
   parentSessionId?: string;
+  /** Games only (server-side callers): which game, its state, and how to build its questions. */
+  game?: "bomb";
+  gameState?: Record<string, unknown>;
+  questionBuilder?: (selected: EngineWord[], pool: EngineWord[], opts: GenerateOptions, count: number) => BuiltQuestion[];
 }
 
 
@@ -73,6 +78,10 @@ const TIME_GRACE_MS = 2000;
 const MAX_RESPONSE_MS = 10 * 60 * 1000;
 
 export function availableTypes(cfg: AppConfig, mode: SessionMode, chosen?: QuestionType[]): QuestionType[] {
+  if (mode === "game") {
+    const picked = (chosen ?? BOMB_TYPES).filter((t) => BOMB_TYPES.includes(t));
+    return picked.length ? picked : BOMB_TYPES;
+  }
   let types = [...PHASE2_TYPES, ...PHASE5_TYPES].filter((t) => {
     if (t === "which_sense") return cfg.features.which_sense;
     if (t === "collocation") return cfg.features.collocation;
@@ -118,7 +127,15 @@ export async function newWordsIntroducedToday(ownerId: string, today: string, ti
   return count ?? 0;
 }
 
-async function insertQuestions(ownerId: string, sessionId: string, questions: BuiltQuestion[], startPosition: number, reaskOf: string | null = null) {
+export async function insertQuestions(
+  ownerId: string,
+  sessionId: string,
+  questions: BuiltQuestion[],
+  startPosition: number,
+  reaskOf: string | null = null,
+  /** Word Rain: when each drop starts falling (questions are otherwise served on request). */
+  servedAt?: string[],
+) {
   const db = adminClient();
   const rows = questions.map((q, i) => ({
     id: crypto.randomUUID(),
@@ -134,6 +151,7 @@ async function insertQuestions(ownerId: string, sessionId: string, questions: Bu
     template_version: q.templateVersion,
     is_first_exposure: q.isFirstExposure,
     reask_of: reaskOf,
+    served_at: servedAt?.[i] ?? null,
   }));
   const { error } = await db.from("quiz_questions").insert(rows);
   if (error) throw error;
@@ -275,15 +293,20 @@ export async function createSession(profile: Profile, input: CreateSessionInput)
       used.push(q.type);
       questions.push({ ...q, isFirstExposure: i === 0 });
     }
+  } else if (input.questionBuilder) {
+    questions = input.questionBuilder(selected, pool, opts, count);
   } else {
     questions = generateSession(selected, pool, Math.min(count, selected.length + (allowMatching ? 3 : 0)), opts).questions;
   }
   if (questions.length === 0) throw new UserError("We couldn't build valid questions from these words yet. Try adding meanings or examples.", "no_questions");
 
+  const alwaysTimed = mode === "battle" || mode === "game";
   const secondsPerQuestion =
     mode === "battle"
       ? cfg.opponents.seconds_per_question
-      : timed
+      : mode === "game"
+        ? Math.min(120, Math.max(5, input.secondsPerQuestion ?? 20))
+        : timed
         ? Math.min(120, Math.max(5, input.secondsPerQuestion ?? (profile.timer_setting === "extended" ? 30 : 20)))
         : null;
   const sessionId = crypto.randomUUID();
@@ -294,8 +317,10 @@ export async function createSession(profile: Profile, input: CreateSessionInput)
     smart_kind: kind,
     list_ids: listIds,
     difficulty,
-    timed: mode === "battle" ? true : timed && profile.timer_setting !== "off",
-    seconds_per_question: mode === "battle" ? secondsPerQuestion : timed && profile.timer_setting !== "off" ? secondsPerQuestion : null,
+    timed: alwaysTimed ? true : timed && profile.timer_setting !== "off",
+    seconds_per_question: alwaysTimed ? secondsPerQuestion : timed && profile.timer_setting !== "off" ? secondsPerQuestion : null,
+    game: mode === "game" ? (input.game ?? null) : null,
+    game_state: (input.gameState ?? {}) as never,
     feedback_mode: feedbackMode,
     question_count: questions.length,
     local_date: clock.today,
@@ -335,8 +360,32 @@ export async function sessionProgress(ownerId: string, sessionId: string, total:
  * a time, and its serve time is recorded so response time is measured on the
  * server.
  */
+/** Defuse the Bomb state, derived from the answers recorded on the server. */
+export interface BombInfo {
+  kind: "bomb";
+  level: number;
+  shields: number;
+  mistakes: number;
+  shieldsLeft: number;
+  exploded: boolean;
+}
+
+export function bombInfo(session: { game: string | null; game_state: unknown }, wrongAnswers: number): BombInfo | null {
+  if (session.game !== "bomb") return null;
+  const state = (session.game_state ?? {}) as { level?: number; shields?: number };
+  const shields = state.shields ?? 2;
+  return {
+    kind: "bomb",
+    level: state.level ?? 1,
+    shields,
+    mistakes: wrongAnswers,
+    shieldsLeft: Math.max(0, shields - wrongAnswers),
+    exploded: wrongAnswers > shields,
+  };
+}
+
 export async function nextQuestion(ownerId: string, sessionId: string): Promise<{
-  session: { id: string; mode: string; status: string; feedbackMode: string; timed: boolean; difficulty: string };
+  session: { id: string; mode: string; status: string; feedbackMode: string; timed: boolean; difficulty: string; game: BombInfo | null };
   question: PublicQuestion | null;
   progress: SessionProgress;
 }> {
@@ -346,6 +395,11 @@ export async function nextQuestion(ownerId: string, sessionId: string): Promise<
     await db.from("quiz_sessions").update({ status: "abandoned" }).eq("id", sessionId).eq("status", "active");
     session.status = "abandoned";
   }
+  const [{ data: questions }, { data: answered }] = await Promise.all([
+    db.from("quiz_questions").select("id, position, type, prompt, options, served_at, reask_of").eq("session_id", sessionId).eq("owner_id", ownerId).order("position"),
+    db.from("user_answers").select("question_id, is_correct").eq("session_id", sessionId).eq("owner_id", ownerId),
+  ]);
+  const bomb = bombInfo(session, (answered ?? []).filter((a) => !a.is_correct).length);
   const meta = {
     id: session.id,
     mode: session.mode,
@@ -353,14 +407,13 @@ export async function nextQuestion(ownerId: string, sessionId: string): Promise<
     feedbackMode: session.feedback_mode,
     timed: session.timed,
     difficulty: session.difficulty,
+    game: bomb,
   };
-  const [{ data: questions }, { data: answered }] = await Promise.all([
-    db.from("quiz_questions").select("id, position, type, prompt, options, served_at, reask_of").eq("session_id", sessionId).eq("owner_id", ownerId).order("position"),
-    db.from("user_answers").select("question_id").eq("session_id", sessionId).eq("owner_id", ownerId),
-  ]);
   const total = questions?.length ?? 0;
   const progress = await sessionProgress(ownerId, sessionId, total);
   if (session.status !== "active") return { session: meta, question: null, progress };
+  // Once the bomb has gone off, no more bombs are served.
+  if (bomb?.exploded) return { session: meta, question: null, progress };
   const done = new Set((answered ?? []).map((a) => a.question_id));
   const next = (questions ?? []).find((q) => !done.has(q.id));
   if (!next) return { session: meta, question: null, progress };
@@ -507,6 +560,15 @@ export async function submitAnswer(profile: Profile, input: SubmitInput): Promis
   if (new Date(session.expires_at) < new Date() && !input.offline) {
     await db.from("quiz_sessions").update({ status: "abandoned" }).eq("id", session.id).eq("status", "active");
     throw new UserError("This quiz expired. Start a new one from Practice.", "session_expired");
+  }
+
+  if (session.mode === "game") {
+    // Games answer only what the server has served, and nothing after the bomb goes off.
+    if (!question.served_at || input.offline) throw new UserError("That bomb isn't ready yet.", "not_served");
+    if (session.game === "bomb") {
+      const { count: wrong } = await db.from("user_answers").select("id", { count: "exact", head: true }).eq("session_id", session.id).eq("is_correct", false);
+      if (bombInfo(session, wrong ?? 0)?.exploded) throw new UserError("This bomb has already gone off.", "game_over");
+    }
   }
 
   const { data: keyRow } = await db.from("quiz_answer_keys").select("*").eq("question_id", question.id).eq("owner_id", ownerId).single();
@@ -697,7 +759,7 @@ async function addReask(
 export async function completeSession(
   profile: Profile,
   sessionId: string,
-  extra: { awards?: Award[]; battle?: Record<string, unknown> } = {},
+  extra: { awards?: Award[]; battle?: Record<string, unknown>; game?: Record<string, unknown> } = {},
 ): Promise<SessionOutcome> {
   const ownerId = profile.id;
   const db = adminClient();
@@ -838,6 +900,7 @@ export async function completeSession(
     achievements,
     level: { before: levelFor(Math.max(0, totalNow - answerXpTotal - sessionAwards), cfg.xp).level, after: levelFor(totalNow, cfg.xp).level },
     battle: extra.battle,
+    game: extra.game,
   };
   await db.from("quiz_sessions").update({ outcome: outcome as never, xp_earned: outcome.totalXp }).eq("id", sessionId);
   await track(ownerId, "session_completed", {

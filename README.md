@@ -12,6 +12,7 @@ This repository is the full implementation of *VocabQuest Product & Development 
 | 3 – Gamification + beta hardening | XP ledger with per-word daily cap, levels, streaks with freezes (section 9.1), daily goal, daily challenge, achievements, Home and Progress screens, PWA install + push reminders, offline review queue, analytics events, privacy page, data export, account deletion, accessibility pass |
 | 4 – AI competition | Arena with Beginner / Intermediate / Expert / Rival opponents, seeded opponent timelines pre-computed on the server and revealed only as time passes, live battle screen, results, Elo-style rating, history. No AI calls during battles |
 | 5 – Smart learning | Adaptive 60/25/15 session mix, weak-word detection, 7-day review forecast, weekly reports (in app + optional email), "Which sense?", collocation and listen-and-spell questions, share-to-app capture, personal FSRS tuning from review logs |
+| Games (added after the plan) | A Games section (with the Arena) holding **Defuse the Bomb**: timed levels of 10 bombs where you cut the word wire for a synonym, antonym, meaning or odd one out, with 2 shields and unlockable levels. It also holds **Word Rain**: meanings fall in faster and faster waves and you tap the matching word before they land, with combos and a floor that breaks after 3 misses |
 
 ## Architecture
 
@@ -30,6 +31,8 @@ This repository is the full implementation of *VocabQuest Product & Development 
   | XP can't be double-counted | XP is an immutable ledger (`xp_transactions`) with unique references |
   | Response times can't be spoofed | Measured on the server from `quiz_questions.served_at` |
   | Battle opponents can't be predicted | The opponent's timeline is stored in `ai_battle_timelines` before the user answers, and only revealed events reach the client |
+  | Games can't be won from the browser | Each bomb is an ordinary server-graded, server-timed question; the server stops serving bombs once the shields are gone. A Word Rain tap names a word button, and the server matches it by its own clock against drops still falling, using answer keys the browser never receives |
+  | Questions don't reveal their answers | `quiz_questions` records the word each question is about, so browsers have no access to it at all; the app reads it with the service role |
 - **AI** (`src/lib/ai`):
   - Two interchangeable providers with structured output validated by Zod: Claude through the Anthropic SDK (`anthropic.ts`, default Claude Haiku) and OpenAI through the Responses API (`openai.ts`, default `gpt-6-luna` with reasoning off and `store: false`).
   - Up to 20 words per call, with a 15 s timeout and retry/backoff.
@@ -144,8 +147,9 @@ Migrations, in order:
 3. `20261219000003_practice_additions.sql`: serve times, re-asks, the stored session outcome, one daily challenge per day, `xp_totals`.
 4. `20261219000004_ownership_guards.sql`: parent-ownership triggers.
 5. `20261220000005_function_search_path.sql`: pins the trigger helper's `search_path`.
+6. `20261221000006_games.sql`: the `game` session mode and game settings, and closes browser access to `quiz_questions`.
 
-Tuning values (XP amounts, opponent accuracy and speed, quotas, the session mix) live in the `scoring_config` table, not in code.
+Tuning values (XP amounts, opponent accuracy and speed, quotas, the session mix, game timings and rewards) live in the `scoring_config` table, not in code.
 
 After a schema change, regenerate the types:
 

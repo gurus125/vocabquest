@@ -10,7 +10,9 @@ export type QuestionType =
   | "matching"
   | "which_sense"
   | "collocation"
-  | "listen_spell";
+  | "listen_spell"
+  | "odd_one_out"
+  | "rain_drop";
 
 export const PHASE2_TYPES: QuestionType[] = [
   "meaning_mcq",
@@ -22,6 +24,9 @@ export const PHASE2_TYPES: QuestionType[] = [
   "matching",
 ];
 export const PHASE5_TYPES: QuestionType[] = ["which_sense", "collocation", "listen_spell"];
+
+/** Defuse the Bomb: every type whose four options are single words (the wires). */
+export const BOMB_TYPES: QuestionType[] = ["synonym_mcq", "antonym_mcq", "reverse_mcq", "odd_one_out"];
 
 /** Typed (recall) question types – graded with the typed-answer rules. */
 export const RECALL_TYPES: QuestionType[] = ["type_word", "listen_spell"];
@@ -37,6 +42,8 @@ export const QUESTION_TYPE_LABEL: Record<QuestionType, string> = {
   which_sense: "Which sense?",
   collocation: "Natural partner",
   listen_spell: "Listen and spell",
+  odd_one_out: "Odd one out",
+  rain_drop: "Word Rain",
 };
 
 export const TEMPLATE_VERSION = "t1";
@@ -89,6 +96,9 @@ export interface QuestionPrompt {
   left?: Option[];
   mode?: "options" | "typed";
   difficulty?: Difficulty;
+  /** Word Rain drops: which wave, and how long the drop takes to fall. */
+  wave?: number;
+  fallMs?: number;
 }
 
 /** Answer key – stored server-side only, never sent before submission. */

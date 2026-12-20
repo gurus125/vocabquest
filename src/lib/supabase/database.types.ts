@@ -688,6 +688,8 @@ export type Database = {
           duration_ms: number | null;
           expires_at: string;
           feedback_mode: string;
+          game: string | null;
+          game_state: NonNullable<Json>;
           id: string;
           list_ids: string[];
           local_date: string;
@@ -715,6 +717,8 @@ export type Database = {
           duration_ms?: number | null;
           expires_at?: string;
           feedback_mode?: string;
+          game?: string | null;
+          game_state?: NonNullable<Json>;
           id?: string;
           list_ids?: string[];
           local_date: string;
@@ -741,6 +745,8 @@ export type Database = {
           duration_ms?: number | null;
           expires_at?: string;
           feedback_mode?: string;
+          game?: string | null;
+          game_state?: NonNullable<Json>;
           id?: string;
           list_ids?: string[];
           local_date?: string;

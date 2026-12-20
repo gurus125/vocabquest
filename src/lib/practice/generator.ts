@@ -27,9 +27,9 @@ export interface GenerateOptions {
 }
 
 const TYPE_WEIGHTS: Record<Difficulty, Partial<Record<QuestionType, number>>> = {
-  easy: { meaning_mcq: 5, reverse_mcq: 4, synonym_mcq: 3, fill_blank: 3, antonym_mcq: 1.5, type_word: 1, which_sense: 1, collocation: 1 },
-  medium: { fill_blank: 4, reverse_mcq: 3, meaning_mcq: 3, synonym_mcq: 3, type_word: 2.5, antonym_mcq: 2, which_sense: 2, collocation: 2, listen_spell: 1 },
-  hard: { type_word: 4, fill_blank: 4, synonym_mcq: 2.5, antonym_mcq: 2.5, which_sense: 2, collocation: 2, reverse_mcq: 1.5, meaning_mcq: 1, listen_spell: 2 },
+  easy: { meaning_mcq: 5, reverse_mcq: 4, synonym_mcq: 3, fill_blank: 3, antonym_mcq: 1.5, type_word: 1, which_sense: 1, collocation: 1, odd_one_out: 2 },
+  medium: { fill_blank: 4, reverse_mcq: 3, meaning_mcq: 3, synonym_mcq: 3, type_word: 2.5, antonym_mcq: 2, which_sense: 2, collocation: 2, listen_spell: 1, odd_one_out: 2 },
+  hard: { type_word: 4, fill_blank: 4, synonym_mcq: 2.5, antonym_mcq: 2.5, which_sense: 2, collocation: 2, reverse_mcq: 1.5, meaning_mcq: 1, listen_spell: 2, odd_one_out: 2 },
 };
 
 /** Groups of partners that are often interchangeable – never offered against each other. */
@@ -60,6 +60,19 @@ function exampleWithTarget(sense: EngineSense, word: EngineWord): { text: string
   return null;
 }
 
+/** Synonyms usable as answer options: not the word itself or a form of it. */
+function cleanSynonyms(sense: EngineSense, word: EngineWord): string[] {
+  const seen = new Set<string>([answerKey(word.text)]);
+  const out: string[] = [];
+  for (const s of sense.synonyms) {
+    const k = answerKey(s);
+    if (seen.has(k) || sharesStem(s, word.text) || /\s/.test(s.trim())) continue;
+    seen.add(k);
+    out.push(s);
+  }
+  return out;
+}
+
 function supports(type: QuestionType, word: EngineWord, sense: EngineSense, opts: GenerateOptions): boolean {
   switch (type) {
     case "meaning_mcq":
@@ -78,7 +91,11 @@ function supports(type: QuestionType, word: EngineWord, sense: EngineSense, opts
       return word.collocations.some((c) => !!collocationPartner(c, word.text));
     case "listen_spell":
       return opts.ttsLanguages.some((l) => l.split("-")[0] === word.language.split("-")[0]) && word.text.length <= 30;
+    case "odd_one_out":
+      // The word and two synonyms belong together; a confident antonym is the odd one.
+      return cleanSynonyms(sense, word).length >= 2 && sense.antonyms.length > 0 && sense.confidence >= 0.7 && !/\s/.test(word.text.trim());
     case "matching":
+    case "rain_drop":
       return false; // built at session level
   }
 }
@@ -299,6 +316,30 @@ export function buildQuestion(
         options,
         answer: { kind: "option", optionId: correctId, display: colloc },
         explanation: `We usually say “${colloc}”.`,
+      };
+    }
+    case "odd_one_out": {
+      const syns = shuffle(cleanSynonyms(sense, word), rng).slice(0, 2);
+      const odd = sense.antonyms.find((a) => !sharesStem(a, word.text) && !syns.some((s) => sharesStem(a, s)));
+      if (syns.length < 2 || !odd) return null;
+      const items = shuffle(
+        [
+          { text: word.text, odd: false },
+          ...syns.map((t) => ({ text: t, odd: false })),
+          { text: odd, odd: true },
+        ],
+        rng,
+      );
+      const options = items.map((it, i) => ({ id: `o${i + 1}`, text: it.text, lang: word.language }));
+      const correctId = options[items.findIndex((it) => it.odd)].id;
+      const together = [word.text, ...syns].map((t) => `“${t}”`).join(", ").replace(/, ([^,]*)$/, " and $1");
+      return {
+        ...base,
+        type,
+        prompt: { instruction: "Which word is the odd one out?", definition: difficulty === "easy" ? sense.definition : undefined, partOfSpeech: pos, difficulty },
+        options,
+        answer: { kind: "option", optionId: correctId, display: odd },
+        explanation: `${together} all mean: ${sense.definition}. “${odd}” means the opposite.`,
       };
     }
     case "listen_spell": {

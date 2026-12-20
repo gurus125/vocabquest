@@ -54,4 +54,6 @@ export interface SessionOutcome {
   achievements: { id: string; name: string; icon: string }[];
   level: { before: number; after: number };
   battle?: Record<string, unknown>;
+  /** Games: what happened (bomb level cleared or exploded, rain score and waves). */
+  game?: Record<string, unknown>;
 }

@@ -3,6 +3,7 @@ import { cache } from "react";
 import { adminClient } from "@/lib/supabase/admin";
 import { DEFAULT_XP, type XpConfig } from "@/lib/gamification/xp";
 import { DEFAULT_OPPONENTS, type OpponentConfig } from "@/lib/battle/simulator";
+import { DEFAULT_GAMES, type GamesConfig } from "@/lib/games/config";
 
 export interface QuotaConfig {
   enrich_words_per_day: number;
@@ -40,6 +41,7 @@ export interface AppConfig {
   streaks: StreakCfg;
   session: SessionCfg;
   features: FeatureCfg;
+  games: GamesConfig;
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -57,6 +59,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   streaks: { freeze_every_days: 7, max_freezes: 2, min_questions_for_active_day: 5 },
   session: { mix: { due: 0.6, weak: 0.25, new: 0.15 }, max_questions: 50, resume_hours: 24, min_ready_words: 3, min_matching_words: 4 },
   features: { listen_and_spell: true, which_sense: true, collocation: true, share_target: true, weekly_email: true },
+  games: DEFAULT_GAMES,
 };
 
 /** Tunable values from scoring_config, merged over safe defaults. */

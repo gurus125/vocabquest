@@ -161,3 +161,34 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Games ------------------------------------------------------------------- */
+@keyframes vq-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+@keyframes vq-burst {
+  0% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+@keyframes vq-pop {
+  0% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-28px); opacity: 0; }
+}
+@keyframes vq-blink {
+  50% { opacity: 0.35; }
+}
+@keyframes vq-flash {
+  0% { background-color: rgb(255 120 40 / 0.95); }
+  100% { background-color: rgb(255 120 40 / 0); }
+}
+.vq-shake { animation: vq-shake 0.4s ease-in-out; }
+.vq-burst { animation: vq-burst 0.35s ease-out forwards; }
+.vq-pop { animation: vq-pop 0.8s ease-out forwards; }
+.vq-blink { animation: vq-blink 0.8s step-end infinite; }
+.vq-flash { animation: vq-flash 0.9s ease-out forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .vq-shake, .vq-burst, .vq-pop, .vq-blink, .vq-flash { animation: none; }
+  .vq-burst { opacity: 0; }
+}

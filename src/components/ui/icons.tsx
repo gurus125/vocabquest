@@ -34,6 +34,9 @@ const paths: Record<string, string> = {
   shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
   arrowRight: "M5 12h14M12 5l7 7-7 7",
   arrowLeft: "M19 12H5M12 19l-7-7 7-7",
+  gamepad: "M6 11h4M8 9v4M15 12h.01M18 10h.01M17.3 5H6.7a4 4 0 0 0-3.96 3.43l-.7 5A3 3 0 0 0 5 17c1 0 1.9-.5 2.4-1.3L8.5 14h7l1.1 1.7c.5.8 1.4 1.3 2.4 1.3a3 3 0 0 0 2.96-3.57l-.7-5A4 4 0 0 0 17.3 5z",
+  bomb: "M11 22a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM15.5 9.5 18 7M18 7l1-1M20 4h.01M17 3l.5 1.5M21 7l-1.5-.5",
+  rain: "M16 13V21M8 13v8M12 15v8M20 16.6A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25",
 };
 
 export type IconName = keyof typeof paths;

@@ -10,13 +10,16 @@ export const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "/home", label: "Home", icon: "home" },
   { href: "/vocabulary", label: "Vocabulary", icon: "book" },
   { href: "/practice", label: "Practice", icon: "play" },
-  { href: "/arena", label: "Arena", icon: "swords" },
+  { href: "/games", label: "Games", icon: "gamepad" },
   { href: "/progress", label: "Progress", icon: "chart" },
 ];
 
+/** Sections that live under a nav item without sharing its path. */
+const ALSO: Record<string, string[]> = { "/games": ["/arena"] };
+
 function useActive() {
   const path = usePathname();
-  return (href: string) => path === href || path.startsWith(`${href}/`);
+  return (href: string) => [href, ...(ALSO[href] ?? [])].some((h) => path === h || path.startsWith(`${h}/`));
 }
 
 /** Desktop sidebar. */

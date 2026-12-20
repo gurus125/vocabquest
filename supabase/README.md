@@ -21,6 +21,7 @@ This folder holds VocabQuest's database: local stack config (`config.jsonc`), mi
 | `20261219000003_practice_additions.sql` | Serve times, re-asks, stored session outcome, one daily challenge per day, `xp_totals` |
 | `20261219000004_ownership_guards.sql` | Triggers that reject a child row whose parent belongs to another user |
 | `20261220000005_function_search_path.sql` | Pins the `search_path` of the `updated_at` trigger helper (Supabase security advisor) |
+| `20261221000006_games.sql` | `game` session mode (Defuse the Bomb, Word Rain), per-game state, the `games` settings, and no browser access to `quiz_questions` |
 
 Add new changes as new migration files. Never edit an applied one.
 
@@ -33,11 +34,13 @@ RLS is enabled on every table.
 | Owner content | `vocabulary_lists`, `words`, `word_senses`, `word_synonyms`, `word_antonyms`, `word_examples`, `word_extras` | Full CRUD on their own rows |
 | Reports and devices | `question_reports` | Insert and read their own rows (new reports must be `open`) |
 | | `push_subscriptions` | Read and delete their own rows |
-| Server-authoritative | `profiles`, `word_progress`, `review_logs`, `fsrs_params`, `enrichment_jobs`, `quiz_sessions`, `quiz_questions`, `user_answers`, `daily_activity`, `streaks`, `xp_transactions`, `user_achievements`, `ai_battles`, `weekly_reports` | Read their own rows. Only server code writes, through the service role |
+| Server-authoritative | `profiles`, `word_progress`, `review_logs`, `fsrs_params`, `enrichment_jobs`, `quiz_sessions`, `user_answers`, `daily_activity`, `streaks`, `xp_transactions`, `user_achievements`, `ai_battles`, `weekly_reports` | Read their own rows. Only server code writes, through the service role |
 | Shared reference | `lexicon_entries`, `scoring_config`, `achievements` | Read |
-| Closed | `quiz_answer_keys`, `ai_battle_timelines`, `ai_usage`, `analytics_events`, `rate_limits`, `cron_runs` | Nothing. No policies, and privileges are revoked |
+| Closed | `quiz_answer_keys`, `quiz_questions`, `ai_battle_timelines`, `ai_usage`, `analytics_events`, `rate_limits`, `cron_runs` | Nothing. No policies, and privileges are revoked |
 
 The shared lexicon cache is readable by every user. It never holds a user's own context sentence.
+
+Questions are closed because each row records the word it is about, which for many question types (and every Word Rain drop) is the answer.
 
 Other protections:
 

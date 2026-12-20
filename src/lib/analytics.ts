@@ -25,7 +25,9 @@ export type AnalyticsEvent =
   | "notification_sent"
   | "notification_opened"
   | "budget_alert"
-  | "app_installed";
+  | "app_installed"
+  | "game_started"
+  | "game_finished";
 
 export async function track(ownerId: string | null, name: AnalyticsEvent, props: Record<string, unknown> = {}) {
   try {
