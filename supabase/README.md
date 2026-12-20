@@ -20,6 +20,7 @@ This folder holds VocabQuest's database: local stack config (`config.jsonc`), mi
 | `20261219000002_reference_data.sql` | `scoring_config` rows (XP, streaks, opponents, quotas, session mix, feature flags) and the achievement catalogue |
 | `20261219000003_practice_additions.sql` | Serve times, re-asks, stored session outcome, one daily challenge per day, `xp_totals` |
 | `20261219000004_ownership_guards.sql` | Triggers that reject a child row whose parent belongs to another user |
+| `20261220000005_function_search_path.sql` | Pins the `search_path` of the `updated_at` trigger helper (Supabase security advisor) |
 
 Add new changes as new migration files. Never edit an applied one.
 

@@ -133,6 +133,7 @@ Migrations, in order:
 2. `20261219000002_reference_data.sql`: `scoring_config` (XP, opponents, quotas, streaks, feature flags) and achievements.
 3. `20261219000003_practice_additions.sql`: serve times, re-asks, the stored session outcome, one daily challenge per day, `xp_totals`.
 4. `20261219000004_ownership_guards.sql`: parent-ownership triggers.
+5. `20261220000005_function_search_path.sql`: pins the trigger helper's `search_path`.
 
 Tuning values (XP amounts, opponent accuracy and speed, quotas, the session mix) live in the `scoring_config` table, not in code.
 
