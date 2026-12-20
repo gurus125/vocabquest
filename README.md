@@ -31,7 +31,7 @@ This repository is the full implementation of *VocabQuest Product & Development 
   | Response times can't be spoofed | Measured on the server from `quiz_questions.served_at` |
   | Battle opponents can't be predicted | The opponent's timeline is stored in `ai_battle_timelines` before the user answers, and only revealed events reach the client |
 - **AI** (`src/lib/ai`):
-  - Uses the Anthropic SDK with structured output (Zod).
+  - Two interchangeable providers with structured output validated by Zod: Claude through the Anthropic SDK (`anthropic.ts`, default Claude Haiku) and OpenAI through the Responses API (`openai.ts`, default `gpt-6-luna` with reasoning off and `store: false`).
   - Up to 20 words per call, with a 15 s timeout and retry/backoff.
   - A shared lexicon cache avoids generating a word twice; the user's own sentence is never stored in it.
   - Per-user daily quotas, plus spend tracking and a budget alert in `ai_usage`.
@@ -92,9 +92,18 @@ Prerequisites: Node 22+, Docker (for the local Supabase stack).
 
    Open http://localhost:3000. Local sign-up needs no email confirmation. Password-reset emails arrive in Mailpit at http://127.0.0.1:54324.
 
+### Choosing an AI provider
+
+Set one key in `.env.local`, then restart the app:
+
+- `ANTHROPIC_API_KEY` uses Claude (Claude Haiku for word profiles).
+- `OPENAI_API_KEY` uses OpenAI (`gpt-6-luna`, the lowest-cost OpenAI model, unless `OPENAI_MODEL` says otherwise).
+
+If both are set, Claude is used unless `AI_PROVIDER=openai`. The admin page shows which provider and model are active, and the privacy page names the company that receives words.
+
 ### Running without AI
 
-If `ANTHROPIC_API_KEY` is not set, nothing pretends to be AI:
+If no AI key is set, nothing pretends to be AI:
 
 - New words are saved and marked as waiting.
 - Starter packs (curated content) and words with your own meaning work fully.
@@ -113,8 +122,11 @@ See `.env.example` for the full list.
 | `SUPABASE_SERVICE_ROLE_KEY` | yes | Server-only service role for trusted writes |
 | `NEXT_PUBLIC_SITE_URL` | yes | Auth redirects, email links |
 | `CRON_SECRET` | yes in production | Bearer token for `/api/cron/*` (Vercel sends it automatically) |
-| `ANTHROPIC_API_KEY` | for AI | Word profiles |
-| `AI_ENRICH_MODEL`, `AI_STRONG_MODEL` | no | Override the enrichment and regeneration models |
+| `ANTHROPIC_API_KEY` | for AI (one of two) | Word profiles with Claude |
+| `AI_ENRICH_MODEL`, `AI_STRONG_MODEL` | no | Override the Claude enrichment and regeneration models |
+| `OPENAI_API_KEY` | for AI (one of two) | Word profiles with OpenAI |
+| `OPENAI_MODEL`, `OPENAI_STRONG_MODEL` | no | Override the OpenAI models (default `gpt-6-luna` for both) |
+| `AI_PROVIDER` | no | `anthropic` or `openai`, when both keys are set |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | for push | Daily reminders. Generate keys with `npx web-push generate-vapid-keys` |
 | `RESEND_API_KEY`, `EMAIL_FROM` | for email | Weekly report emails |
 | `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN` | no | Error reporting |
@@ -193,7 +205,7 @@ CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit tests and build, then
 
 - **Listen-and-spell** must speak the word, so the spoken text reaches the browser for that question type. It is the only type where this happens. It can be turned off with `features.listen_and_spell` in `scoring_config`.
 - **FSRS tuning** fits the four initial stabilities from first/second review pairs. It does not run the full gradient-descent optimiser.
-- **Live AI** has not been exercised in this environment because no API key was available. Enrichment is covered by schema validation, the fixture-based mock provider and unit tests.
+- **Live AI** has not been exercised in this environment because no API key was available, for either provider. Enrichment is covered by schema validation, the fixture-based mock provider, and tests that answer the Claude and OpenAI SDKs locally.
 - **Push, email, Sentry and PostHog** are wired up but inactive until their keys are configured.
 - **Offline review** serves a fresh pack of up to 20 questions. Feedback arrives after syncing, because answer keys never leave the server.
 - **Deferred by the plan** (section 23): photo capture, "use it in a sentence", multiplayer, social features, subscriptions, native apps.

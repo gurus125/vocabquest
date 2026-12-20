@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/shell/logo";
+import { aiProviderCompany } from "@/lib/ai/provider";
 
 export const metadata: Metadata = { title: "Privacy notice" };
 
 export default function PrivacyPage() {
+  const aiCompany = aiProviderCompany() ?? "Anthropic or OpenAI, depending on how this app is set up";
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
       <Link href="/" aria-label="VocabQuest home"><Logo /></Link>
@@ -23,7 +25,7 @@ export default function PrivacyPage() {
 
         <h2>What we send to the AI provider</h2>
         <p>
-          To build word profiles we send the word, its language, and the context sentence you supplied to our AI provider (Anthropic). We never send your name, email or account
+          To build word profiles we send the word, its language, and the context sentence you supplied to our AI provider ({aiCompany}). We never send your name, email or account
           identifiers. Word profiles for common words are cached and shared between users so the same word isn&apos;t generated twice; your own edits and notes stay private.
           AI battle opponents are simulated on our server – no AI call is made during a battle.
         </p>
